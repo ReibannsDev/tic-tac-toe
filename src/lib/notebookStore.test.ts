@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPageGrids, GRID_COUNT } from './game';
 import { createDefaultState, normalizeName, parseStoredState, playerLabel } from './notebookStore';
+import { STORAGE_KEY } from './storageKey';
 
 const validPayload = () => JSON.parse(JSON.stringify(createDefaultState()));
 
@@ -144,5 +145,79 @@ describe('store actions', () => {
 
     store.setPlayerName('O', '   ');
     expect(store.getNotebookState().playerNames.O).toBe('');
+  });
+});
+
+describe('several open tabs', () => {
+  let saved: Map<string, string>;
+
+  beforeEach(() => {
+    saved = new Map();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** A separate copy of the store with its own window, sharing one localStorage. */
+  async function openTab() {
+    const tabWindow = Object.assign(new EventTarget(), {
+      localStorage: {
+        getItem: (key: string) => saved.get(key) ?? null,
+        setItem: (key: string, value: string) => void saved.set(key, value),
+      },
+    });
+    vi.stubGlobal('window', tabWindow);
+    vi.resetModules();
+    const store = await import('./notebookStore');
+    store.getNotebookState(); // first render loads the save
+    return {
+      store,
+      /** What the browser sends a tab after a different one writes to localStorage. */
+      notifyStorage: (key: string | null = STORAGE_KEY) =>
+        tabWindow.dispatchEvent(Object.assign(new Event('storage'), { key })),
+      notifyPageShow: (persisted: boolean) =>
+        tabWindow.dispatchEvent(Object.assign(new Event('pageshow'), { persisted })),
+    };
+  }
+
+  it('keeps moves and scores made in another tab', async () => {
+    const a = await openTab();
+    const b = await openTab();
+
+    for (const cell of [0, 3, 1, 4, 2]) a.store.playMove(0, cell); // X wins grid 1 in tab A
+    b.notifyStorage();
+    expect(b.store.getNotebookState()).toEqual(a.store.getNotebookState());
+
+    b.store.playMove(1, 4);
+    const final = parseStoredState(saved.get(STORAGE_KEY)!)!;
+    expect(final.grids[0].winner).toBe('X');
+    expect(final.score.X).toBe(1);
+    expect(final.nextStarter).toBe('O');
+    expect(final.grids[1].board[4]).not.toBeNull();
+  });
+
+  it('catches up when the page is restored from the back/forward cache', async () => {
+    const a = await openTab();
+    const b = await openTab();
+
+    a.store.playMove(0, 4);
+    b.notifyPageShow(false);
+    expect(b.store.getNotebookState().grids[0].board[4]).toBeNull();
+    b.notifyPageShow(true);
+    expect(b.store.getNotebookState().grids[0].board[4]).toBe('X');
+  });
+
+  it('keeps its own state when the save is unrelated, removed or unreadable', async () => {
+    const tab = await openTab();
+    tab.store.playMove(0, 4);
+    const before = tab.store.getNotebookState();
+
+    tab.notifyStorage('some-other-key');
+    saved.set(STORAGE_KEY, '{not json');
+    tab.notifyStorage();
+    saved.clear();
+    tab.notifyStorage(null);
+    expect(tab.store.getNotebookState()).toBe(before);
   });
 });

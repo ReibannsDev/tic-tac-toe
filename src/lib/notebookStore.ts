@@ -156,15 +156,45 @@ let storeState: NotebookState = DEFAULT_STATE;
 let storageLoaded = false;
 const listeners = new Set<() => void>();
 
+/** Reads the saved state; null when it is missing, malformed or unavailable. */
+function readStorage(): NotebookState | null {
+  try {
+    return parseStoredState(window.localStorage.getItem(STORAGE_KEY));
+  } catch {
+    // Storage unavailable (private mode, blocked site data)
+    return null;
+  }
+}
+
+function notifyListeners() {
+  for (const listener of listeners) listener();
+}
+
+/**
+ * Takes over what another tab saved. Every save writes the whole state, so a
+ * tab left on an old copy would erase the other tab's games with its next move.
+ * Never writes back, so tabs cannot trigger each other in a loop.
+ */
+function syncFromStorage() {
+  const saved = readStorage();
+  if (!saved) return;
+  storeState = saved;
+  notifyListeners();
+}
+
 function loadFromStorageOnce() {
   if (storageLoaded || typeof window === 'undefined') return;
   storageLoaded = true;
-  try {
-    const parsed = parseStoredState(window.localStorage.getItem(STORAGE_KEY));
-    if (parsed) storeState = parsed;
-  } catch {
-    // Storage unavailable (private mode, blocked site data): keep defaults
-  }
+  storeState = readStorage() ?? storeState;
+
+  // `storage` only fires in the tabs that did not make the change
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_KEY) syncFromStorage();
+  });
+  // A page in the back/forward cache misses those events, so catch up on return
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) syncFromStorage();
+  });
 }
 
 function setState(next: NotebookState) {
@@ -175,7 +205,7 @@ function setState(next: NotebookState) {
   } catch {
     // Ignore quota / unavailable storage
   }
-  for (const listener of listeners) listener();
+  notifyListeners();
 }
 
 function subscribe(listener: () => void): () => void {
