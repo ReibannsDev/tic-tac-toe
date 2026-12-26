@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useLayoutEffect, useRef } from 'react';
-import { GRID_COUNT } from '@/lib/game';
+import React, { useId, useLayoutEffect, useRef } from 'react';
 
-interface NewSheetDialogProps {
-  completedCount: number;
-  inProgressCount: number;
+interface ConfirmDialogProps {
+  title: string;
+  /** What will be lost and what stays. */
+  children: React.ReactNode;
+  cancelLabel: string;
+  confirmLabel: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -17,21 +19,25 @@ function isOutside(e: React.PointerEvent<HTMLDialogElement>): boolean {
 }
 
 /**
- * Confirmation before wiping a sheet that has active or finished grids.
+ * Confirmation before something that cannot be undone (new sheet, score reset).
  *
  * A native modal <dialog>: the browser makes the page inert, keeps focus
- * inside, closes on Esc or the back gesture, and returns focus to "New Sheet".
+ * inside, closes on Esc or the back gesture, and returns focus to the button that opened it.
  * Every way of closing ends in the `close` event; the button that closed it
  * (if any) is in `returnValue`.
  */
-export function NewSheetDialog({
-  completedCount,
-  inProgressCount,
+export function ConfirmDialog({
+  title,
+  children,
+  cancelLabel,
+  confirmLabel,
   onCancel,
   onConfirm,
-}: NewSheetDialogProps) {
+}: ConfirmDialogProps) {
+  const titleId = useId();
+  const descId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const keepRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const pressedOutsideRef = useRef(false);
 
   useLayoutEffect(() => {
@@ -39,7 +45,7 @@ export function NewSheetDialog({
     if (!dialog || dialog.open) return;
     dialog.showModal();
     // Start on the safe choice
-    keepRef.current?.focus();
+    cancelRef.current?.focus();
   }, []);
 
   const handleClose = () => {
@@ -70,40 +76,38 @@ export function NewSheetDialog({
       ref={dialogRef}
       closedby="any"
       role="alertdialog"
-      aria-labelledby="new-sheet-confirm-title"
-      aria-describedby="new-sheet-confirm-desc"
+      aria-labelledby={titleId}
+      aria-describedby={descId}
       onClose={handleClose}
       {...fallbackLightDismiss}
       className="paper-sheet paper-dots m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl border border-line-soft p-5 text-ink shadow-[0_20px_50px_rgba(35,28,20,0.3)] backdrop:bg-scrim/35 backdrop:backdrop-blur-[2px] sm:p-6"
     >
       <div className="rounded-lg border border-dashed border-line-soft bg-paper-raised/75 p-4">
         <h2
-          id="new-sheet-confirm-title"
+          id={titleId}
           className="font-[family-name:var(--font-hand-display)] text-2xl font-bold text-ink"
         >
-          Start a fresh sheet?
+          {title}
         </h2>
         <p
-          id="new-sheet-confirm-desc"
+          id={descId}
           className="mt-2 text-sm leading-relaxed text-muted sm:text-base"
         >
-          This will clear all {GRID_COUNT} grids on the current sheet ({completedCount} finished
-          {inProgressCount > 0 ? `, ${inProgressCount} in play` : ''}). Your scoreboard will stay
-          intact.
+          {children}
         </p>
         <form method="dialog" className="mt-4 flex flex-wrap items-center justify-end gap-2">
           <button
-            ref={keepRef}
+            ref={cancelRef}
             value="cancel"
             className="cursor-pointer rounded-full border border-line bg-paper-raised px-4 py-1.5 text-sm font-medium text-ink-soft transition hover:border-muted focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ink-x/50 sm:text-base"
           >
-            Keep this sheet
+            {cancelLabel}
           </button>
           <button
             value="confirm"
             className="cursor-pointer rounded-full border border-ink-o bg-ink-o px-4 py-1.5 text-sm font-medium text-paper-raised shadow-xs transition hover:bg-ink-o-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ink-x/50 sm:text-base"
           >
-            Start new sheet
+            {confirmLabel}
           </button>
         </form>
       </div>

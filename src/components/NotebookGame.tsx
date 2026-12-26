@@ -38,8 +38,8 @@ import {
 } from '@/lib/sound';
 import { applyThemePreference } from '@/lib/theme';
 import { ROVING_ATTR, useRovingGrid } from '@/lib/useRovingGrid';
+import { ConfirmDialog } from './ConfirmDialog';
 import { FocusedGridOverlay } from './FocusedGridOverlay';
-import { NewSheetDialog } from './NewSheetDialog';
 import { ScoreBoard } from './ScoreBoard';
 import { SpiralBinding } from './SpiralBinding';
 import { TicTacToeBoard } from './TicTacToeBoard';
@@ -138,11 +138,12 @@ export function NotebookGame() {
   const [wasFinishedOnOpen, setWasFinishedOnOpen] = useState(false);
   const [lastPlayedCell, setLastPlayedCell] = useState<number | null>(null);
   const [pageFlipping, setPageFlipping] = useState(false);
-  const [showNewSheetConfirm, setShowNewSheetConfirm] = useState(false);
+  const [confirming, setConfirming] = useState<'new-sheet' | 'reset-score' | null>(null);
 
   const cellRefs = useRef<(HTMLDivElement | null)[]>([]);
   const sheetNav = useRovingGrid(0);
   const flipTimeoutRef = useRef<number | null>(null);
+  const themeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (soundEnabled) preloadPenSounds();
@@ -174,10 +175,10 @@ export function NotebookGame() {
 
   const handleSelectGrid = useCallback(
     (gridId: number) => {
-      if (focusedGridId !== null || showNewSheetConfirm) return;
+      if (focusedGridId !== null || confirming !== null) return;
       openGrid(gridId);
     },
-    [focusedGridId, showNewSheetConfirm, openGrid]
+    [focusedGridId, confirming, openGrid]
   );
 
   const nextEmptyGridId = useMemo(() => {
@@ -245,7 +246,7 @@ export function NotebookGame() {
 
   const startNewPage = useCallback(() => {
     if (focusedGridId !== null) return;
-    setShowNewSheetConfirm(false);
+    setConfirming(null);
     setPageFlipping(true);
     playPageFlip(soundEnabled);
     if (flipTimeoutRef.current !== null) window.clearTimeout(flipTimeoutRef.current);
@@ -274,10 +275,17 @@ export function NotebookGame() {
       startNewPage();
       return;
     }
-    setShowNewSheetConfirm(true);
+    setConfirming('new-sheet');
   }, [focusedGridId, pageFlipping, hasSheetActivity, startNewPage]);
 
-  const handleCancelNewSheet = useCallback(() => setShowNewSheetConfirm(false), []);
+  const handleConfirmResetScore = useCallback(() => {
+    setConfirming(null);
+    resetScore();
+    // "Reset score" disappears with the score, so move focus to the control after it
+    themeButtonRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const handleCancelConfirm = useCallback(() => setConfirming(null), []);
 
   return (
     <main className="flex min-h-dvh w-full flex-col items-center justify-center px-2 py-4 sm:px-6 sm:py-8">
@@ -331,13 +339,14 @@ export function NotebookGame() {
                 {hasScore && (
                   <button
                     type="button"
-                    onClick={resetScore}
+                    onClick={() => setConfirming('reset-score')}
                     className="cursor-pointer rounded-full px-2.5 py-1 text-sm text-faint underline decoration-dashed underline-offset-4 transition hover:text-ink"
                   >
                     Reset score
                   </button>
                 )}
                 <button
+                  ref={themeButtonRef}
                   type="button"
                   onClick={handleToggleTheme}
                   aria-pressed={isNight}
@@ -479,13 +488,31 @@ export function NotebookGame() {
         />
       )}
 
-      {showNewSheetConfirm && (
-        <NewSheetDialog
-          completedCount={completedCount}
-          inProgressCount={inProgressCount}
-          onCancel={handleCancelNewSheet}
+      {confirming === 'new-sheet' && (
+        <ConfirmDialog
+          title="Start a fresh sheet?"
+          cancelLabel="Keep this sheet"
+          confirmLabel="Start new sheet"
+          onCancel={handleCancelConfirm}
           onConfirm={startNewPage}
-        />
+        >
+          This will clear all {GRID_COUNT} grids on the current sheet ({completedCount} finished
+          {inProgressCount > 0 ? `, ${inProgressCount} in play` : ''}). Your scoreboard will stay
+          intact.
+        </ConfirmDialog>
+      )}
+
+      {confirming === 'reset-score' && (
+        <ConfirmDialog
+          title="Reset the score?"
+          cancelLabel="Keep the score"
+          confirmLabel="Reset score"
+          onCancel={handleCancelConfirm}
+          onConfirm={handleConfirmResetScore}
+        >
+          This will set wins and ties back to 0, and X will start the next fresh grid. The grids on
+          this sheet will stay as they are.
+        </ConfirmDialog>
       )}
     </main>
   );

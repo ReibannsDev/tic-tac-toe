@@ -49,7 +49,7 @@ src/
     TicTacToeBoard.tsx    one board, mini or focused
     HandMark.tsx          hand-drawn X / O
     ScoreBoard.tsx        sticky score, progress and next starter
-    NewSheetDialog.tsx    "start a fresh sheet?" confirmation
+    ConfirmDialog.tsx     "are you sure?" for New Sheet and Reset score
   lib/
     game.ts               pure rules: moves, winner, draw, turn order
     notebookStore.ts      app state + localStorage persistence (useSyncExternalStore)
